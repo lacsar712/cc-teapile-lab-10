@@ -1,0 +1,22 @@
+name: teapile-lab
+services:
+  teapile:
+    build: ./backend
+    container_name: cc-teapile-lab-teapile-10
+    ports: ["13509:13500"]
+    volumes:
+      - teapile_sqlite:/data
+      - ./frontend:/app/frontend:ro
+    environment:
+      TEAPILE_DATA: /data
+      TEAPILE_PORT: "13500"
+      PYTHONPATH: /app/backend
+      TEAPILE_FRONTEND: /app/frontend
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:13500/login', timeout=5)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 25s
+volumes:
+  teapile_sqlite:
