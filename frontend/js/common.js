@@ -88,7 +88,10 @@ window.TP = {
           return;
         }
         if (xhr.status >= 400) {
-          reject(new Error(data.error || ("HTTP " + xhr.status)));
+          const err = new Error(data.error || ("HTTP " + xhr.status));
+          err.status = xhr.status;
+          err.data = data;
+          reject(err);
           return;
         }
         resolve(data);

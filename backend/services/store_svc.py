@@ -103,6 +103,120 @@ def page_bundle() -> dict[str, Any]:
     }
 
 
+def dry_side_lamp() -> dict[str, Any]:
+    """出堆干仓页『回改对账灯』（干仓旁灯）。
+
+    跨 dry_store / blend_seal / unseal_ledger 三表账实对照，灯色口径与
+    pile_gate 联读锁、blend_svc 回改写口三处一致（假绿不得只改一处）：
+      red   = 拼配已封存或账册挂锁定键（含偷回草稿影子/同号多行）→ 禁回草稿；
+      green = 拼配为草稿且账册无锁 → 在可回改集合内；
+      amber = 无拼配 / 作废 / 干仓未齐套 / 状态未定。
+    """
+    from services import pile_gate
+
+    with connect() as conn:
+        stores = [dict(r) for r in conn.execute("SELECT * FROM dry_store ORDER BY id").fetchall()]
+        blends = [dict(r) for r in conn.execute("SELECT * FROM blend_seal ORDER BY id").fetchall()]
+        locks = {
+            r["blend_no"]: dict(r)
+            for r in conn.execute("SELECT * FROM unseal_ledger").fetchall()
+        }
+
+    blends_by_pile: dict[str, list[dict[str, Any]]] = {}
+    blends_by_no: dict[str, list[dict[str, Any]]] = {}
+    for b in blends:
+        blends_by_pile.setdefault(str(b.get("pile_no") or ""), []).append(b)
+        blends_by_no.setdefault(str(b.get("blend_no") or ""), []).append(b)
+
+    items: list[dict[str, Any]] = []
+    anomalies: list[dict[str, str]] = []
+    for s in stores:
+        pile_no = str(s.get("pile_no") or "")
+        chain_blends = blends_by_pile.get(pile_no, [])
+        b = chain_blends[-1] if chain_blends else None
+        blend_no = str(b["blend_no"]) if b else None
+        lock = locks.get(blend_no) if blend_no else None
+        lock_state = (lock or {}).get("seal_state")
+        locked = bool(lock_state == pile_gate.LOCK_STATE)
+        sealed_here = bool(b and str(b.get("status")) == pile_gate.SEALED_STATUS)
+
+        key_rows = blends_by_no.get(blend_no, []) if blend_no else []
+        key_statuses = {str(r.get("status")) for r in key_rows}
+
+        if sealed_here or locked:
+            lamp, lamp_zh = "red", "已封存 · 禁回草稿"
+            reason = (lock or {}).get("last_deny_reason") or (
+                f"拼配 {blend_no} 已封存：封存键已写入渥堆切流账册（联读锁），"
+                "干仓旁灯不得涂成可回草稿绿；回改一律拒绝"
+            )
+            revertable = False
+        elif b and str(b.get("status")) == pile_gate.DRAFT_STATUS:
+            lamp, lamp_zh = "green", "草稿 · 可回改"
+            reason = f"拼配 {blend_no} 为草稿拼配且账册无封存锁键，属于可回改集合"
+            revertable = True
+        elif b and str(b.get("status")) == "作废":
+            lamp, lamp_zh = "amber", "拼配已作废"
+            reason = f"拼配 {blend_no} 已作废，不属封后回改草稿范围"
+            revertable = False
+        else:
+            lamp, lamp_zh = "amber", (
+                "干仓已立 · 拼配未立" if str(s.get("status")) == "已干仓" else "干仓未齐套 · 拼配未定"
+            )
+            reason = "该干仓批尚无拼配封存行，回改对账灯暂置黄"
+            revertable = False
+
+        items.append({
+            "store_id": s["id"],
+            "store_no": s["store_no"],
+            "pile_no": pile_no,
+            "store_status": s["status"],
+            "blend_id": b["id"] if b else None,
+            "blend_no": blend_no,
+            "blend_status": b.get("status") if b else None,
+            "lock_state": lock_state,
+            "deny_count": int((lock or {}).get("deny_count") or 0),
+            "last_deny_reason": (lock or {}).get("last_deny_reason"),
+            "lamp": lamp,
+            "lamp_zh": lamp_zh,
+            "revertable": revertable,
+            "reason": reason,
+        })
+
+        if blend_no and len(key_rows) > 1:
+            anomalies.append({
+                "kind": "同号多行", "ref": blend_no,
+                "text": f"干仓旁灯对账：拼配号 {blend_no} 存在 {len(key_rows)} 行"
+                        f"（{'/'.join(sorted(key_statuses))}），疑两名联读员同刻回改叠出双行草稿，"
+                        "列表与封存旗对不上",
+            })
+        if blend_no and locked and pile_gate.DRAFT_STATUS in key_statuses \
+                and pile_gate.SEALED_STATUS not in key_statuses:
+            anomalies.append({
+                "kind": "封后偷回草稿影子", "ref": blend_no,
+                "text": f"干仓旁灯对账：{blend_no} 渥堆切流账册仍挂已封存键，拼配表只剩草稿影子行，"
+                        "跨表账实不符",
+            })
+        elif blend_no and locked and len(key_rows) > 1 and pile_gate.DRAFT_STATUS in key_statuses:
+            anomalies.append({
+                "kind": "封后影子并生", "ref": blend_no,
+                "text": f"干仓旁灯对账：{blend_no} 已封存原行与偷回草稿影子行并存，旁灯必须保持红",
+            })
+
+    counts = {"red": 0, "green": 0, "amber": 0}
+    for i in items:
+        counts[i["lamp"]] = counts.get(i["lamp"], 0) + 1
+    return {
+        "title": "出堆干仓 · 回改对账旁灯",
+        "service": "store_svc.py",
+        "table": "dry_store",
+        "count": len(items),
+        "summary": counts,
+        "items": items,
+        "anomalies": anomalies,
+        "rule": "已封存/账册锁定亮红禁回；仅草稿且无锁亮绿可回改；其余亮黄",
+    }
+
+
 def pile_snapshot(pile_no: str) -> dict[str, Any]:
     with connect() as conn:
         pile = conn.execute("SELECT * FROM pile_batch WHERE pile_no=? ORDER BY id DESC LIMIT 1", (pile_no,)).fetchone()

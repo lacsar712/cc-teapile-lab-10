@@ -52,6 +52,10 @@ def create_item(payload: dict[str, Any], actor: str) -> dict[str, Any]:
     item = get_item(item_id)
     if not item:
         raise ValueError("写入后读取失败")
+    if str(item.get("status")) == "已封存":
+        from services import pile_gate
+
+        pile_gate.register_seal(item, actor)
     return item
 
 
@@ -63,6 +67,12 @@ def update_status(item_id: int, status: str, actor: str) -> dict[str, Any]:
     old = get_item(item_id)
     if not old:
         raise ValueError("记录不存在")
+    # 封后回改草稿闸口（f10 形态一：渥堆切流账册联读锁）。
+    # 本题只拦『已封存/账册锁定 → 草稿拼配』，其余状态流转保持原语义。
+    if status == "草稿拼配":
+        from services import pile_gate
+
+        pile_gate.guard_row(old, actor)
     with connect() as conn:
         conn.execute(
             "UPDATE blend_seal SET status=?, updated_at=? WHERE id=?",
@@ -73,7 +83,133 @@ def update_status(item_id: int, status: str, actor: str) -> dict[str, Any]:
     item = get_item(item_id)
     if not item:
         raise ValueError("记录不存在")
+    if status == "已封存":
+        from services import pile_gate
+
+        pile_gate.register_seal(item, actor)
     return item
+
+
+def revert_to_draft(item_id: int, actor: str) -> dict[str, Any]:
+    """联读席「回改草稿」专用写口（BL-勐海01 类已封存样的唯一回改入口）。
+
+    在单个 BEGIN IMMEDIATE 事务内完成「读行 → pile_gate 联读锁裁决 →
+    拒回刷账册+审计 → 条件更新」：
+      * 已封存或账册仍挂锁键：记拒痕并抛 SealedRevertDenied，不 UPDATE、
+        不 INSERT，回改不落行、计数不抬升；
+      * 双会话同刻调用时 SQLite 写锁串行化（busy_timeout 等锁），
+        两个请求在同一裁决下双双被拒，不会叠出双行草稿；
+      * 草稿行调用为幂等放行（只刷新 updated_at），不新增行。
+    """
+    from services import pile_gate
+
+    target = get_item(item_id)
+    if not target:
+        raise ValueError("记录不存在")
+
+    conn = connect()
+    try:
+        conn.isolation_level = None  # 显式事务，避免驱动隐式 BEGIN
+        conn.execute("PRAGMA busy_timeout=8000")
+        conn.execute("BEGIN IMMEDIATE")
+        row = conn.execute("SELECT * FROM blend_seal WHERE id=?", (item_id,)).fetchone()
+        if row is None:
+            conn.rollback()
+            raise ValueError("记录不存在")
+        verdict = pile_gate.verdict_for_row(row, conn=conn)
+        if not verdict["allowed"]:
+            reason = str(verdict["reason"])
+            pile_gate.record_denial(conn, row, actor, reason)
+            conn.execute(
+                "INSERT INTO audit_log(table_name, row_id, action, detail, actor, created_at) "
+                "VALUES (?,?,?,?,?,?)",
+                ("blend_seal", item_id, "revert_draft_denied", reason, actor, now_iso()),
+            )
+            conn.commit()
+            raise pile_gate.SealedRevertDenied(
+                reason,
+                blend_no=verdict["blend_no"],
+                item_id=item_id,
+                status=verdict.get("status") or "已封存",
+                deny=verdict,
+            )
+        cur = conn.execute(
+            "UPDATE blend_seal SET status=?, updated_at=? WHERE id=? AND status<>?",
+            ("草稿拼配", now_iso(), item_id, "已封存"),
+        )
+        conn.execute(
+            "INSERT INTO audit_log(table_name, row_id, action, detail, actor, created_at) "
+            "VALUES (?,?,?,?,?,?)",
+            ("blend_seal", item_id, "revert_draft_ok",
+             f"{actor} 回改草稿（原状态 {target.get('status')}）", actor, now_iso()),
+        )
+        conn.commit()
+        if cur.rowcount == 0:  # 同事务已裁决为非封存，此分支理论不可达，留双保险
+            raise pile_gate.SealedRevertDenied(
+                f"拼配 {target.get('blend_no')} 已封存键锁定，回改草稿一律拒绝",
+                blend_no=str(target.get("blend_no")), item_id=item_id, status="已封存",
+            )
+    except pile_gate.SealedRevertDenied:
+        raise
+    except Exception:
+        try:
+            conn.rollback()
+        except Exception:
+            pass
+        raise
+    finally:
+        conn.close()
+
+    item = get_item(item_id)
+    if not item:
+        raise ValueError("记录不存在")
+    audit("blend_seal", item_id, "revert_draft_ok",
+          f"{actor} 回改草稿完成（状态 {item.get('status')}）", actor)
+    return item
+
+
+def revertable_list() -> dict[str, Any]:
+    """回改栏数据源：改读可回改集合（草稿且账册未锁，已封存在外）。"""
+    from services import pile_gate
+
+    return pile_gate.revertable_set()
+
+
+def read_board() -> dict[str, Any]:
+    """定档后拼配读引用拆开已封存与草稿，附带可回改键与账册锁键。"""
+    from services import pile_gate
+
+    rows = list_items(500)
+    locked = pile_gate.locked_keys()
+    sealed = [r for r in rows if str(r.get("status")) == "已封存"]
+    drafts = [r for r in rows if str(r.get("status")) == "草稿拼配"]
+    revertable = [r for r in drafts if r.get("blend_no") not in locked]
+    return {
+        "total": len(rows),
+        "sealed": sealed,
+        "drafts": drafts,
+        "revertable": revertable,
+        "revertable_keys": [r["blend_no"] for r in revertable],
+        "locked_keys": sorted(locked),
+        "split_rule": "拼配读引用按状态拆开：已封存走账册锁与封存态条；草稿走进可回改集合",
+    }
+
+
+def seal_detail(item_id: int) -> dict[str, Any] | None:
+    """拼配封存详情：表行 + 联读锁裁决 + 账册键 + 主链快照（详情对封存态）。"""
+    from services import pile_gate
+
+    item = get_item(item_id)
+    if not item:
+        return None
+    verdict = pile_gate.verdict_for_row(item)
+    lock = pile_gate.get_lock(str(item.get("blend_no") or ""))
+    return {
+        "item": item,
+        "verdict": verdict,
+        "lock": lock,
+        "snapshot": pile_snapshot(str(item.get("pile_no") or "")),
+    }
 
 
 def search_keyword(kw: str) -> list[dict[str, Any]]:

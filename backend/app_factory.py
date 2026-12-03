@@ -2,7 +2,8 @@
 from __future__ import annotations
 import os
 from pathlib import Path
-from bottle import Bottle, request, response, static_file, redirect
+from bottle import Bottle, request, response, static_file, redirect, FormsDict
+from urllib.parse import parse_qsl
 from auth import ensure_users, login
 from session_util import current_user, require_login, require_write
 from seed import seed_data
@@ -16,7 +17,22 @@ PAGE_SLUGS = ['leaves', 'piles', 'turns', 'climates', 'moistures', 'judges', 'dr
 def create_app() -> Bottle:
     ensure_users()
     seed_data()
+    # f10 形态一：启动即把既有『已封存』键补登渥堆切流账册（联读锁）。
+    pile_gate.backfill_seal_ledger()
     app = Bottle()
+
+    @app.hook("before_request")
+    def _normalize_utf8_query():
+        # Bottle 0.13 对查询串百分号解码固定用 latin-1，而本仓批号/拼配号含中文
+        # （如 PILE-勐海01），浏览器 encodeURIComponent 发的是 UTF-8 字节。
+        # 这里按 UTF-8 重解并预置 request.query 缓存，保证联读快照能命中中文键。
+        qs = request.environ.get("QUERY_STRING", "")
+        if not qs:
+            return
+        qd = FormsDict()
+        for k, v in parse_qsl(qs, keep_blank_values=True, encoding="utf-8"):
+            qd[k] = v
+        request.environ["bottle.request.query"] = qd
 
     @app.get("/login")
     def login_page():
@@ -61,6 +77,16 @@ def create_app() -> Bottle:
     def api_board():
         require_login()
         return pile_gate.board()
+
+    @app.get("/api/gate/ledger")
+    def api_gate_ledger():
+        require_login()
+        return pile_gate.ledger_board()
+
+    @app.get("/api/gate/reconcile")
+    def api_gate_reconcile():
+        require_login()
+        return pile_gate.reconcile_lamps()
 
 
     @app.get("/api/leaves")
@@ -291,6 +317,12 @@ def create_app() -> Bottle:
         from services import store_svc as svc
         return svc.summarize()
 
+    @app.get("/api/drystores/lamp")
+    def api_drystores_lamp():
+        require_login()
+        from services import store_svc as svc
+        return svc.dry_side_lamp()
+
     @app.post("/api/drystores")
     def api_create_drystores():
         u = require_write()
@@ -327,6 +359,28 @@ def create_app() -> Bottle:
         from services import blend_svc as svc
         return svc.summarize()
 
+    @app.get("/api/blends/revertable")
+    def api_blends_revertable():
+        require_login()
+        from services import blend_svc as svc
+        return svc.revertable_list()
+
+    @app.get("/api/blends/reads")
+    def api_blends_reads():
+        require_login()
+        from services import blend_svc as svc
+        return svc.read_board()
+
+    @app.get("/api/blends/<item_id:int>/detail")
+    def api_blend_detail(item_id):
+        require_login()
+        from services import blend_svc as svc
+        detail = svc.seal_detail(item_id)
+        if not detail:
+            response.status = 404
+            return {"error": "拼配记录不存在"}
+        return detail
+
     @app.post("/api/blends")
     def api_create_blends():
         u = require_write()
@@ -346,10 +400,28 @@ def create_app() -> Bottle:
         body = request.json or {}
         try:
             item = svc.update_status(item_id, str(body.get("status") or ""), u["username"])
+        except pile_gate.SealedRevertDenied as e:
+            response.status = 409
+            return {"error": str(e), "code": e.code, "deny": e.deny_payload()}
         except ValueError as e:
             response.status = 400
             return {"error": str(e)}
         return {"item": item}
+
+    @app.post("/api/blends/<item_id:int>/revert-draft")
+    def api_blend_revert_draft(item_id):
+        u = require_write()
+        from services import blend_svc as svc
+        try:
+            item = svc.revert_to_draft(item_id, u["username"])
+        except pile_gate.SealedRevertDenied as e:
+            # 拒因结构化挂在封存态条（deny.hang=seal_state_bar）
+            response.status = 409
+            return {"error": str(e), "code": e.code, "deny": e.deny_payload()}
+        except ValueError as e:
+            response.status = 400
+            return {"error": str(e)}
+        return {"ok": True, "item": item}
 
 
     @app.get("/static/<filepath:path>")

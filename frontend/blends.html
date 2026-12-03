@@ -17,7 +17,9 @@
     <div id="flash-bar" class="flash hidden"></div>
     <section class="card">
       <div class="card-head"><h2>在仓数据</h2><button type="button" id="btn-refresh">刷新</button></div>
+      <div id="revert-set-bar" class="revert-set-bar"></div>
       <div id="data-table"></div>
+      <div id="seal-detail-box"></div>
     </section>
     <section class="card">
       <h2>本工序写入</h2>
@@ -34,6 +36,11 @@
       <h2>工序汇总</h2>
       <pre id="summary-box" class="mono"></pre>
       <p class="muted">主链：鲜叶入仓 → 渥堆批 → 翻堆 → 温湿巡检 → 水分抽检 → 发酵终点 → 出堆干仓 → 拼配封存</p>
+    </section>
+    <section class="card">
+      <h2>渥堆切流账册 · 联读锁（封后回改闸口）</h2>
+      <p class="muted">已封存键写入账册并拒回刷；回改栏只读可回改集合（草稿且未锁），已封存一律在外。点「回改草稿」被拒时，拒因挂在该行封存态条。</p>
+      <div id="ledger-box" class="ledger-box">加载中…</div>
     </section>
     <section class="card">
       <h2>渥堆联读</h2>

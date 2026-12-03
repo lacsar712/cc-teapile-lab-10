@@ -46,3 +46,58 @@ button.secondary { background: #a8895c; }
   .tea-main { padding: 14px 10px 36px; }
   .grid-form { grid-template-columns: 1fr 1fr; }
 }
+
+/* ── f10：封后回改草稿闸口（封存态条 / 账册 / 干仓旁灯） ── */
+.revert-set-bar { margin: 10px 0 12px; padding: 10px 12px; border: 1px dashed var(--line);
+  border-radius: 10px; background: #fff; }
+.revert-set-line { margin: 4px 0; font-size: .9rem; }
+.chip-line { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 8px; }
+.blend-table .seal-state-bar { display: flex; flex-direction: column; gap: 4px; align-items: flex-start;
+  min-width: 190px; padding: 6px 8px; border-radius: 10px; border: 1px solid var(--line); background: #fff; }
+.seal-state-bar.is-sealed { border-color: #d9a8a8; background: #fff6f4; }
+.seal-state-bar.is-draft { border-color: #b9d6c2; background: #f4faf6; }
+.seal-state-bar.denied-flash { box-shadow: 0 0 0 2px rgba(163,59,43,.35); }
+.seal-corner-badge { font-size: .74rem; color: var(--danger); border: 1px solid #d9a8a8;
+  background: #f8e4e0; border-radius: 999px; padding: 1px 8px; }
+.seal-bar-deny { display: none; font-size: .8rem; color: var(--danger); line-height: 1.45;
+  max-width: 320px; }
+.seal-bar-deny.show { display: block; }
+.row-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.btn-revert-draft { background: var(--danger); padding: 6px 12px; font-size: .85rem; }
+.btn-revert-draft:disabled { opacity: .55; cursor: not-allowed; }
+.btn-seal-detail { padding: 6px 12px; font-size: .85rem; }
+#seal-detail-box { margin-top: 12px; }
+.seal-detail { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: #fff; }
+.seal-detail.is-denied { border-color: #d9a8a8; background: #fff8f6; }
+.seal-detail-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
+.seal-detail-json { max-height: 320px; overflow: auto; background: #f7f1e6; border-radius: 8px; padding: 10px; }
+.chain-pill { display: inline-block; padding: 3px 10px; border-radius: 999px; background: #ebe2d4;
+  font-size: .78rem; margin: 2px 4px 2px 0; }
+.chain-pill.is-sealed { background: #f3d7cf; color: var(--danger); font-weight: 600; }
+.ledger-box table { margin-top: 8px; }
+.ledger-box td { font-size: .85rem; vertical-align: top; }
+
+/* 干仓旁灯 · 回改对账灯 */
+.lamp-board { margin-top: 8px; }
+.lamp-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; }
+.lamp-count { padding: 3px 12px; border-radius: 999px; font-size: .85rem; font-weight: 600; color: #fff; }
+.lamp-count.lamp-red { background: var(--danger); }
+.lamp-count.lamp-green { background: var(--tea); }
+.lamp-count.lamp-amber { background: #b08a3e; }
+.lamp-list { display: flex; flex-direction: column; gap: 8px; }
+.lamp-row { display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--line);
+  border-radius: 10px; padding: 10px 12px; background: #fff; }
+.lamp-row.lamp-red { border-color: #d9a8a8; background: #fff6f4; }
+.lamp-row.lamp-green { border-color: #b9d6c2; background: #f4faf6; }
+.lamp-row.lamp-amber { border-color: #e0cf9e; background: #fdf8ec; }
+.lamp-dot { flex: 0 0 auto; width: 14px; height: 14px; border-radius: 50%; margin-top: 4px;
+  background: #b8a98f; box-shadow: 0 0 0 3px rgba(0,0,0,.05); }
+.lamp-red .lamp-dot { background: var(--danger); box-shadow: 0 0 8px rgba(163,59,43,.55); }
+.lamp-green .lamp-dot { background: var(--tea); box-shadow: 0 0 8px rgba(61,107,79,.55); }
+.lamp-amber .lamp-dot { background: #b08a3e; box-shadow: 0 0 8px rgba(176,138,62,.55); }
+.lamp-body { flex: 1; min-width: 0; }
+.lamp-line1 { font-size: .92rem; }
+.lamp-reason { font-size: .82rem; margin-top: 2px; }
+.lamp-anomalies { margin-top: 12px; border-top: 1px dashed var(--line); padding-top: 10px; }
+.anomaly-line { margin: 6px 0; font-size: .88rem; }
+.lamp-ok { margin-top: 10px; }

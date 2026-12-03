@@ -59,6 +59,24 @@ CREATE TABLE IF NOT EXISTS audit_log(
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   table_name TEXT, row_id INTEGER, action TEXT, detail TEXT, actor TEXT, created_at TEXT
 );
+CREATE TABLE IF NOT EXISTS unseal_ledger(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  blend_no TEXT NOT NULL UNIQUE,
+  blend_id INTEGER,
+  pile_no TEXT,
+  judge_no TEXT,
+  lock_key TEXT NOT NULL,
+  seal_state TEXT NOT NULL DEFAULT '已封存锁定',
+  deny_count INTEGER NOT NULL DEFAULT 0,
+  last_deny_reason TEXT,
+  last_deny_actor TEXT,
+  last_denied_at TEXT,
+  sealed_at TEXT,
+  actor TEXT,
+  note TEXT,
+  created_at TEXT,
+  updated_at TEXT
+);
 """
 
 
